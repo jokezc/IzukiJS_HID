@@ -1,6 +1,6 @@
 # Target / flash
-CONFIG_IDF_TARGET="esp32c3"
-CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
@@ -28,8 +28,8 @@ CONFIG_BT_NIMBLE_SM_SC=y
 CONFIG_BT_NIMBLE_NVS_PERSIST=y
 # HOGP requires an encrypted link before HID reports are usable.
 CONFIG_BT_NIMBLE_SM_LVL=2
-# Auto-delete a conflicting bond when the peer re-pairs (stale-bond recovery).
-CONFIG_BT_NIMBLE_HANDLE_REPEAT_PAIRING_DELETION=y
+# Re-pairing is handled by izuki_ble.c; IDF 5.4 has no
+# CONFIG_BT_NIMBLE_HANDLE_REPEAT_PAIRING_DELETION option.
 
 # GAP
 CONFIG_BT_NIMBLE_SVC_GAP_DEVICE_NAME="Izuki-HID"

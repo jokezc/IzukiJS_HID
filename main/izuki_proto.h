@@ -1,5 +1,5 @@
 /*
- * Izuki JS BLE-HID control protocol (v2).
+ * Izuki JS BLE-HID control protocol (v3).
  *
  * Mirrors docs/BLE_HID_PROTOCOL.md in the Android app repo
  * (https://github.com/BUGJI/IzukiJS). All multi-byte integers are
@@ -11,7 +11,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define IZUKI_PROTOCOL_VERSION 2
+/* v3 keeps v2 command layouts; PING bypasses the worker and explicit handshake
+ * cancels the old session, acknowledging only after neutral HID cleanup. */
+#define IZUKI_PROTOCOL_VERSION 3
 
 /* App -> dongle (Control characteristic) */
 #define CMD_HANDSHAKE        0x01

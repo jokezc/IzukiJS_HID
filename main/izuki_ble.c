@@ -69,17 +69,14 @@ static int control_access_cb(uint16_t conn_handle, uint16_t attr_handle,
 
     uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
     uint8_t buf[IZUKI_MAX_FRAME];
-    if (len > sizeof(buf)) {
-        len = sizeof(buf);
-    }
+    if (len == 0 || len > sizeof(buf)) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     uint16_t out_len = 0;
     if (ble_hs_mbuf_to_flat(ctxt->om, buf, len, &out_len) != 0) {
         return BLE_ATT_ERR_UNLIKELY;
     }
 
     /* Hand off to the worker task; must not block the NimBLE host task. */
-    izuki_input_feed(buf, out_len);
-    return 0;
+    return izuki_input_feed(buf, out_len) ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
 }
 
 static int event_access_cb(uint16_t conn_handle, uint16_t attr_handle,
@@ -107,10 +104,16 @@ static const struct ble_gatt_svc_def izuki_svcs[] = {
                          BLE_GATT_CHR_F_WRITE_ENC,
             },
             {
-                /* Event: dongle -> App. ENC gates the CCCD subscription too. */
+                /* Newer NimBLE can also require encryption for subscriptions.
+                 * IDF 5.4 lacks that flag; izuki_ble_notify still requires an
+                 * encrypted link before sending any application data. */
                 .uuid = &izuki_evt_uuid.u,
                 .access_cb = event_access_cb,
+#ifdef BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC
                 .flags = BLE_GATT_CHR_F_NOTIFY | BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC,
+#else
+                .flags = BLE_GATT_CHR_F_NOTIFY,
+#endif
                 .val_handle = &s_event_val_handle,
             },
             { 0 },
@@ -181,7 +184,8 @@ void izuki_ble_adv_start(void)
 
 int izuki_ble_notify(const uint8_t *data, uint16_t len)
 {
-    if (s_conn_handle == BLE_HS_CONN_HANDLE_NONE || s_event_val_handle == 0) {
+    if (s_conn_handle == BLE_HS_CONN_HANDLE_NONE || s_event_val_handle == 0 ||
+        !s_encrypted || !s_subscribed) {
         return -1;
     }
     struct os_mbuf *om = ble_hs_mbuf_from_flat((void *)data, len);
@@ -245,6 +249,7 @@ static int izuki_gap_event(struct ble_gap_event *event, void *arg)
     switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
         if (event->connect.status == 0) {
+            izuki_input_reset();
             if (s_conn_handle != BLE_HS_CONN_HANDLE_NONE &&
                 s_conn_handle != event->connect.conn_handle) {
                 ESP_LOGW(TAG, "new conn=%d while conn=%d tracked",
@@ -276,6 +281,7 @@ static int izuki_gap_event(struct ble_gap_event *event, void *arg)
         return 0;
 
     case BLE_GAP_EVENT_DISCONNECT:
+        if (event->disconnect.conn.conn_handle != s_conn_handle) return 0;
         ESP_LOGI(TAG, "disconnected; conn=%d reason=%d",
                  event->disconnect.conn.conn_handle, event->disconnect.reason);
         s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
@@ -291,6 +297,7 @@ static int izuki_gap_event(struct ble_gap_event *event, void *arg)
         return 0;
 
     case BLE_GAP_EVENT_ENC_CHANGE:
+        if (event->enc_change.conn_handle != s_conn_handle) return 0;
         ESP_LOGI(TAG, "enc change; conn=%d status=%d",
                  event->enc_change.conn_handle, event->enc_change.status);
         if (event->enc_change.status == 0) {
@@ -298,6 +305,7 @@ static int izuki_gap_event(struct ble_gap_event *event, void *arg)
             s_enc_fail_count = 0;
         } else {
             s_encrypted = false;
+            izuki_input_reset();
             if (s_enc_fail_count < 0xFF) {
                 s_enc_fail_count++;
             }
@@ -334,14 +342,13 @@ static int izuki_gap_event(struct ble_gap_event *event, void *arg)
     }
 
     case BLE_GAP_EVENT_SUBSCRIBE:
+        if (event->subscribe.conn_handle != s_conn_handle) return 0;
         if (event->subscribe.attr_handle == s_event_val_handle) {
+            if (s_subscribed != (bool)event->subscribe.cur_notify) izuki_input_reset();
             s_subscribed = event->subscribe.cur_notify;
             ESP_LOGI(TAG, "event subscription=%d", s_subscribed);
-            if (s_subscribed) {
-                izuki_input_send_handshake_ack();
-            } else {
-                izuki_input_send_status();
-            }
+            /* Subscription is not a completed execution-session barrier. */
+            izuki_input_send_status();
         } else {
             /* HID input report CCCD (touch/keyboard). This is what actually
              * makes injected reports reach the phone's HID host. */
@@ -349,6 +356,7 @@ static int izuki_gap_event(struct ble_gap_event *event, void *arg)
                 hid_sub_add(event->subscribe.attr_handle);
             } else {
                 hid_sub_remove(event->subscribe.attr_handle);
+                if (s_hid_sub_count == 0) izuki_input_reset();
             }
             ESP_LOGI(TAG, "HID report sub handle=%u notify=%d (total=%u)",
                      event->subscribe.attr_handle, event->subscribe.cur_notify,
