@@ -18,7 +18,7 @@
 /* Firmware version, exposed as the standard Device Information "Firmware
  * Revision" characteristic (0x2A26) and shown by the app. Bump it with every
  * firmware change: x.y.Z fixes, x.Y.0 features, X.0.0 incompatible changes. */
-#define IZUKI_FW_VERSION "1.0.0"
+#define IZUKI_FW_VERSION "1.0.1"
 
 /* App -> dongle (Control characteristic) */
 #define CMD_HANDSHAKE        0x01
@@ -69,6 +69,12 @@
 
 /* Largest accepted control frame. */
 #define IZUKI_MAX_FRAME      260
+
+/* A touch or key left held between frames (KEEP_DOWN gesture, KEY down) is
+ * released when no new frame arrives for this long: a killed app must not leave
+ * a finger on the screen while the system HID link stays up. Matches the USB
+ * OTG firmware's IZUKI_OTG_CONTACT_WATCHDOG_MS. */
+#define IZUKI_HOLD_WATCHDOG_MS 3000
 
 /* Max timed points per CMD_GESTURE frame: 1(cmd)+1(flags)+1(count)+6*n <= MAX_FRAME */
 #define IZUKI_GESTURE_MAX_POINTS  ((IZUKI_MAX_FRAME - 3) / 6)

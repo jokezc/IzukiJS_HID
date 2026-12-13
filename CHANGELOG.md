@@ -7,10 +7,16 @@
 
 ## [未发布]
 
+### 修复
+
+- 按住超时（固件 `1.0.1`）：带 `KEEP_DOWN` 的手势帧或 `CMD_KEY` 按下之后，3 秒内没有新帧，
+  固件自动抬起触点、松开按键（`IZUKI_HOLD_WATCHDOG_MS`）。避免 App 被杀而系统 HID 仍连着时，
+  手指一直按在屏幕上。只计算帧与帧之间的空闲，单帧内用 `dt` 表达的长按不受影响。
+
 ### 新增
 
 - 通过蓝牙标准「设备信息」服务的 Firmware Revision 特征（0x2A26）上报固件版本，
-  当前为 `1.0.0`（`main/izuki_proto.h` 的 `IZUKI_FW_VERSION`，每次改固件都要升级）。
+  当前为 `1.0.1`（`main/izuki_proto.h` 的 `IZUKI_FW_VERSION`，每次改固件都要升级）。
 
 ### 计划中
 

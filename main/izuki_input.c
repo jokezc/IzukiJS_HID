@@ -92,6 +92,10 @@ static uint16_t s_sent_y;
 
 #define IZUKI_GESTURE_STEP_MS 16
 
+/* Hold watchdog: when the last finished frame left a touch or key down, the
+ * time it finished. See IZUKI_HOLD_WATCHDOG_MS. Worker-owned. */
+static int64_t s_held_since_us;
+
 /* ---- HID readiness / failure reporting ---------------------------------- */
 
 static bool hid_link_up(void)
@@ -629,13 +633,44 @@ static void handle_frame(const uint8_t *f, uint16_t len)
     }
 }
 
+static bool keys_held(void)
+{
+    if (s_modifier != 0) return true;
+    for (int i = 0; i < 6; i++) {
+        if (s_keys[i] != 0) return true;
+    }
+    return false;
+}
+
 static bool worker_execute(const izuki_cmd_t *cmd)
 {
     if (cmd->epoch != atomic_load_explicit(&s_epoch, memory_order_acquire) ||
         cmd->epoch != s_worker_epoch || s_release_pending) return false;
     s_command_epoch = cmd->epoch;
     handle_frame(cmd->data, cmd->len);
+    /* Idle time counts from the end of the frame: a long hold expressed by dt
+     * inside one frame keeps the worker busy and never trips the watchdog. */
+    s_held_since_us = esp_timer_get_time();
     return true;
+}
+
+/* Lift a touch / key that a finished frame left down once no new frame has
+ * arrived for IZUKI_HOLD_WATCHDOG_MS. Runs in the worker between frames, in the
+ * current epoch, so it never races a newer action. A failed lift report marks
+ * s_release_pending, and the neutral release then retries before new commands. */
+static void worker_hold_watchdog(void)
+{
+    const bool keys = keys_held();
+    if (s_repeat_active || !command_active() || (!s_touching && !keys)) return;
+    if (esp_timer_get_time() - s_held_since_us < (int64_t)IZUKI_HOLD_WATCHDOG_MS * 1000) return;
+    ESP_LOGW(TAG, "no frame for %d ms while held (touch=%d keys=%d); releasing",
+             IZUKI_HOLD_WATCHDOG_MS, s_touching ? 1 : 0, keys ? 1 : 0);
+    gesture_release();
+    if (keys) {
+        s_modifier = 0;
+        memset(s_keys, 0, sizeof(s_keys));
+        send_keyboard_report(s_modifier, s_keys);
+    }
 }
 
 /* xQueueReceive may wake with a command from a newer epoch than the loop's
@@ -668,6 +703,8 @@ static void izuki_worker(void *arg)
         if (wait == 0) wait = 1;
         if (xQueueReceive(s_queue, &cmd, wait) == pdTRUE) {
             worker_process_received(&cmd);
+        } else {
+            worker_hold_watchdog();
         }
         if (s_repeat_active && command_active()) {
             int64_t now = esp_timer_get_time();
