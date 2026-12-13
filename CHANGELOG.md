@@ -7,6 +7,11 @@
 
 ## [未发布]
 
+### 新增
+
+- 通过蓝牙标准「设备信息」服务的 Firmware Revision 特征（0x2A26）上报固件版本，
+  当前为 `1.0.0`（`main/izuki_proto.h` 的 `IZUKI_FW_VERSION`，每次改固件都要升级）。
+
 ### 计划中
 
 - 多指触摸：扩展 HID 报告并在协议中加入 pointer id。
