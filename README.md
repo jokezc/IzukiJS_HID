@@ -116,7 +116,7 @@ X/Y 逻辑范围为 `0..32767`。报告 ID 1 使用 `Touch Screen` + `Contact Id
 `CMD_GESTURE` 由固件负责每段插值与停顿（`dt` 内坐标不变即原地按住）。
 `flags`：
 
-- `0x01` `IZUKI_GESTURE_KEEP_DOWN`：本帧结束后不抬手，供长轨迹分帧续传。
+- `0x01` `IZUKI_GESTURE_KEEP_DOWN`：本帧结束后不抬手，供长轨迹分帧续传。后续帧须在 3 秒内到达，否则固件自动抬手（`IZUKI_HOLD_WATCHDOG_MS`，`CMD_KEY` 按下后同样适用）。
 - `0x02` `IZUKI_GESTURE_START`：新轨迹首帧，强制重新按下（清理中断留下的手指）。
 
 ### 固件 → App（事件）
